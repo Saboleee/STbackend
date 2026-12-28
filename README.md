@@ -43,3 +43,9 @@ Tests cover both healthy and unhealthy external service states, verifying per-se
 
 <!-- handsoff-issue-292 -->
 - #292: Search: Add typo tolerance and synonyms for course search
+
+<!-- handsoff-issue-293 -->
+- #293: Search: Add search query analytics
+
+<!-- handsoff-issue-296 -->
+- #296: Events: Add dead-letter handling for failed on-chain event processing

@@ -23,6 +23,9 @@ Tests cover both healthy and unhealthy external service states, verifying per-se
 <!-- handsoff-issue-82 -->
 - #82: Add tests for QueueService job enqueueing and failure handling
 
+<!-- handsoff-issue-275 -->
+- #275: Wishlist: Notify users when a wishlisted course drops in price
+
 <!-- handsoff-issue-281 -->
 - #281: Discussions: Add mention notifications
 

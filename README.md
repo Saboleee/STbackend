@@ -23,6 +23,9 @@ Tests cover both healthy and unhealthy external service states, verifying per-se
 <!-- handsoff-issue-82 -->
 - #82: Add tests for QueueService job enqueueing and failure handling
 
+<!-- handsoff-issue-277 -->
+- #277: Uploads: Add virus scanning hook before storing files
+
 <!-- handsoff-issue-266 -->
 - #266: Moderation: Add bulk moderation actions for flagged content
 

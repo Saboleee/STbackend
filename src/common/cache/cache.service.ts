@@ -6,6 +6,9 @@ import { REDIS_CLIENT } from './cache.constants';
 
 const DEFAULT_INVALIDATE_MAX_KEYS = 10_000;
 const SCAN_BATCH_SIZE = 100;
+const DEFAULT_AUDIT_RETENTION_DAYS = 90;
+const DEFAULT_AUDIT_ARCHIVE_RETENTION_DAYS = 365;
+const AUDIT_ARCHIVE_SUFFIX = ':archive';
 const DEFAULT_DISPUTE_SLA_HOURS = 48;
 const DISPUTE_SLA_INDEX_KEY = 'disputes:sla:open';
 const DEFAULT_HEALTH_TIMEOUT_MS = 2_000;
@@ -28,6 +31,26 @@ export interface InvalidateNamespaceOptions {
 
 const DISPUTE_SLA_INDEX_KEY = 'disputes:sla:open';
 const DEFAULT_HEALTH_TIMEOUT_MS = 2_000;
+
+export interface AuditRetentionPolicy {
+  /** Days an audit entry stays in the active log before archival/deletion. */
+  retentionDays: number;
+  /** When true, expired entries are archived before removal. */
+  archiveEnabled: boolean;
+  /** Days archived entries are kept before permanent deletion. */
+  archiveRetentionDays: number;
+}
+
+export interface AuditRetentionResult {
+  archived: number;
+  deleted: number;
+}
+
+@Injectable()
+export class CacheService {
+  private readonly logger = new Logger(CacheService.name);
+  private hits = 0;
+  private misses = 0;
 
 export interface CacheHealth {
   status: 'up' | 'down';
@@ -262,6 +285,124 @@ export class CacheService {
       this.logger.warn(`Failed to compute dispute SLA metrics: ${(err as Error).message}`);
       return { openCount: 0, overdueCount: 0, oldestOpenAgeMs: 0, averageOpenAgeMs: 0 };
     }
+  }
+
+  /**
+   * Resolves the audit log retention policy from configuration, falling back
+   * to sensible defaults when values are missing or invalid.
+   */
+  getAuditRetentionPolicy(): AuditRetentionPolicy {
+    const retentionRaw = this.configService?.get<string | number>(
+      'AUDIT_LOG_RETENTION_DAYS',
+    );
+    const retentionParsed = Number(retentionRaw);
+    const retentionDays =
+      Number.isFinite(retentionParsed) && retentionParsed > 0
+        ? retentionParsed
+        : DEFAULT_AUDIT_RETENTION_DAYS;
+
+    const archiveRaw = this.configService?.get<string | boolean>(
+      'AUDIT_LOG_ARCHIVE_ENABLED',
+    );
+    const archiveEnabled =
+      archiveRaw === undefined
+        ? true
+        : archiveRaw === true || String(archiveRaw).toLowerCase() === 'true';
+
+    const archiveRetentionRaw = this.configService?.get<string | number>(
+      'AUDIT_LOG_ARCHIVE_RETENTION_DAYS',
+    );
+    const archiveRetentionParsed = Number(archiveRetentionRaw);
+    const archiveRetentionDays =
+      Number.isFinite(archiveRetentionParsed) && archiveRetentionParsed > 0
+        ? archiveRetentionParsed
+        : DEFAULT_AUDIT_ARCHIVE_RETENTION_DAYS;
+
+    return { retentionDays, archiveEnabled, archiveRetentionDays };
+  }
+
+  /**
+   * Archive job: moves audit entries older than the retention window into an
+   * archive store (or deletes them when archival is disabled), then purges
+   * archived entries that have exceeded the archive retention period.
+   */
+  async runAuditRetentionJob(
+    now: Date = new Date(),
+  ): Promise<AuditRetentionResult> {
+    const policy = this.getAuditRetentionPolicy();
+    const cutoffMs = now.getTime() - policy.retentionDays * 24 * 60 * 60 * 1000;
+    const archiveCutoffMs =
+      now.getTime() - policy.archiveRetentionDays * 24 * 60 * 60 * 1000;
+    let archived = 0;
+    let deleted = 0;
+
+    const expiredKeys = await this.scanAuditKeys('audit:*');
+    for (const key of expiredKeys) {
+      const raw = await this.redis.get(key);
+      if (raw === null) {
+        continue;
+      }
+      let timestamp = Number.NaN;
+      try {
+        const parsed = JSON.parse(raw) as { timestamp?: string | number };
+        timestamp = new Date(parsed?.timestamp ?? 0).getTime();
+      } catch {
+        timestamp = Number.NaN;
+      }
+      if (!Number.isFinite(timestamp) || timestamp > cutoffMs) {
+        continue;
+      }
+      if (policy.archiveEnabled) {
+        await this.redis.set(`${key}${AUDIT_ARCHIVE_SUFFIX}`, raw);
+        archived += 1;
+      }
+      await this.redis.del(key);
+      deleted += 1;
+    }
+
+    if (policy.archiveEnabled) {
+      const archivedKeys = await this.scanAuditKeys(`audit:*${AUDIT_ARCHIVE_SUFFIX}`);
+      for (const key of archivedKeys) {
+        const raw = await this.redis.get(key);
+        if (raw === null) {
+          continue;
+        }
+        let timestamp = Number.NaN;
+        try {
+          const parsed = JSON.parse(raw) as { timestamp?: string | number };
+          timestamp = new Date(parsed?.timestamp ?? 0).getTime();
+        } catch {
+          timestamp = Number.NaN;
+        }
+        if (!Number.isFinite(timestamp) || timestamp > archiveCutoffMs) {
+          continue;
+        }
+        await this.redis.del(key);
+        deleted += 1;
+      }
+    }
+
+    this.logger.log(
+      `Audit retention job completed: archived=${archived}, deleted=${deleted}`,
+    );
+    return { archived, deleted };
+  }
+
+  private async scanAuditKeys(pattern: string): Promise<string[]> {
+    const keys: string[] = [];
+    let cursor = '0';
+    do {
+      const [nextCursor, batch] = await this.redis.scan(
+        cursor,
+        'MATCH',
+        pattern,
+        'COUNT',
+        SCAN_BATCH_SIZE,
+      );
+      cursor = nextCursor;
+      keys.push(...batch);
+    } while (cursor !== '0');
+    return keys;
   }
 
   /**

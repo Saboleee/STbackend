@@ -47,6 +47,7 @@ import { BadgesModule } from './modules/badges/badges.module';
 import { PrivacyModule } from './modules/privacy/privacy.module';
 import { QuestionsModule } from './modules/lessons/questions.module';
 import { KycModule } from './modules/kyc/kyc.module';
+import { CronMonitorModule } from './modules/cron-monitor/cron-monitor.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { CouponsModule } from './modules/coupons/coupons.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
@@ -106,6 +107,7 @@ import { InvoicesModule } from './modules/invoices/invoices.module';
     PrivacyModule,
     QuestionsModule,
     KycModule,
+    CronMonitorModule,
     BillingModule,
     CouponsModule,
     InvoicesModule,

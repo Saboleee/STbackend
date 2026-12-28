@@ -40,3 +40,6 @@ Tests cover both healthy and unhealthy external service states, verifying per-se
 
 <!-- handsoff-issue-252 -->
 - #252: KYC: Add audit trail for reviewer decisions
+
+<!-- handsoff-issue-292 -->
+- #292: Search: Add typo tolerance and synonyms for course search

@@ -6,6 +6,7 @@ import { REDIS_CLIENT } from './cache.constants';
 
 const DEFAULT_INVALIDATE_MAX_KEYS = 10_000;
 const SCAN_BATCH_SIZE = 100;
+const DEFAULT_PING_TIMEOUT_MS = 1_000;
 const DEFAULT_AUDIT_RETENTION_DAYS = 90;
 const DEFAULT_AUDIT_ARCHIVE_RETENTION_DAYS = 365;
 const AUDIT_ARCHIVE_SUFFIX = ':archive';
@@ -126,6 +127,33 @@ export class CacheService {
       await this.cache.del(key);
     } catch (error) {
       this.logger.warn(`Cache delete failed for key ${key}: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * Probes Redis availability with a bounded timeout so readiness checks
+   * fail fast instead of hanging when the dependency is unreachable.
+   */
+  async ping(timeoutMs: number = DEFAULT_PING_TIMEOUT_MS): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const result = await Promise.race([
+        this.redis.ping(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`Redis ping timed out after ${timeoutMs}ms`)),
+            timeoutMs,
+          );
+        }),
+      ]);
+      return result === 'PONG';
+    } catch (error) {
+      this.logger.warn(`Redis ping failed: ${(error as Error).message}`);
+      return false;
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
   }
 

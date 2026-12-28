@@ -23,6 +23,12 @@ Tests cover both healthy and unhealthy external service states, verifying per-se
 <!-- handsoff-issue-82 -->
 - #82: Add tests for QueueService job enqueueing and failure handling
 
+<!-- handsoff-issue-266 -->
+- #266: Moderation: Add bulk moderation actions for flagged content
+
+<!-- handsoff-issue-267 -->
+- #267: Moderation: Add automatic profanity filter for discussions
+
 <!-- handsoff-issue-275 -->
 - #275: Wishlist: Notify users when a wishlisted course drops in price
 

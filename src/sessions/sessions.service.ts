@@ -34,6 +34,58 @@ export class SessionsService {
     return session;
   }
 
+  /**
+   * Dispatches reminder notifications for sessions starting within the
+   * configured lead time. Safe to call repeatedly: each session/enrollment
+   * pair is marked as reminded so a reminder is never sent twice.
+   */
+  async sendUpcomingReminders(now: Date = new Date()): Promise<number> {
+    const leadMs = this.reminderLeadMinutes * 60 * 1000;
+    const windowEnd = new Date(now.getTime() + leadMs);
+
+    const upcoming = await this.sessionsRepository
+      .createQueryBuilder('session')
+      .where('session.startTime > :now', { now })
+      .andWhere('session.startTime <= :windowEnd', { windowEnd })
+      .andWhere('session.reminderSentAt IS NULL')
+      .getMany();
+
+    let sent = 0;
+
+    for (const session of upcoming) {
+      const enrollments = await this.enrollmentsRepository.find({
+        where: { courseId: session.courseId },
+      });
+
+      for (const enrollment of enrollments) {
+        if (enrollment.reminderSentAt) {
+          continue;
+        }
+
+        await this.notificationsService.create({
+          userId: enrollment.userId,
+          type: 'session_reminder',
+          title: 'Upcoming live session',
+          message: `Your live session "${session.title}" starts at ${session.startTime.toISOString()}.`,
+          metadata: { sessionId: session.id },
+        });
+
+        enrollment.reminderSentAt = new Date();
+        await this.enrollmentsRepository.save(enrollment);
+        sent += 1;
+      }
+
+      session.reminderSentAt = new Date();
+      await this.sessionsRepository.save(session);
+    }
+
+    if (sent > 0) {
+      this.logger.log(`Sent ${sent} live session reminder(s)`);
+    }
+
+    return sent;
+  }
+
   create(input: CreateLiveSessionInput): LiveSession {
     this.assertValidRange(input.startsAt, input.endsAt);
     this.assertNoInstructorOverlap(input.instructorId, input.startsAt, input.endsAt);
@@ -94,5 +146,6 @@ export class SessionsService {
         conflictingSessionId: conflict.id,
       });
     }
+  }
   }
 }
